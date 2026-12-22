@@ -65,6 +65,15 @@ class PolicyTests(unittest.TestCase):
         self.assertNotEqual(policy.summary_path(raw).parent, raw)
         self.assertIn('> "${DAST_OUTPUT_DIR}-zap.log"', (DIRECTORY / "run.sh").read_text())
 
+    def test_scanner_control_api_is_restricted_to_loopback(self):
+        script = (DIRECTORY / "run.sh").read_text()
+        self.assertIn("api.addrs.addr.name=127.0.0.1", script)
+        self.assertIn("api.addrs.addr.regex=false", script)
+
+    def test_evaluation_failure_categories_are_fixed_not_exception_text(self):
+        self.assertEqual(policy.EVALUATION_FAILURES.get("Compiled frontend assets were not scanned", "invalid_data"), "compiled_assets")
+        self.assertEqual(policy.EVALUATION_FAILURES.get("DO-NOT-PUBLISH-TOKEN", "invalid_data"), "invalid_data")
+
     def test_complete_clean_passive_scan(self):
         result = policy.evaluate(report(), coverage(), 0)
         self.assertFalse(result["blocked"])

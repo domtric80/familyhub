@@ -11,6 +11,22 @@ TARGET = "http://web"
 REQUIRED_PATHS = ("/", "/login", "/api/health", "/api/auth/login-context", "/api/auth/me")
 EXPECTED_STATUS = {path: 401 if path == "/api/auth/me" else 200 for path in REQUIRED_PATHS}
 RISKS = ("Informational", "Low", "Medium", "High")
+EVALUATION_FAILURES = {
+    "Scanner failed or did not complete": "scanner_exit",
+    "Missing completed coverage proof": "coverage_proof",
+    "Active scan or incomplete passive queue": "scan_queue",
+    "Missing or out-of-scope visited URLs": "visited_urls",
+    "Missing HTTP response coverage": "http_history",
+    "Invalid HTTP response coverage": "http_url",
+    "Disallowed HTTP method or missing status": "http_method_status",
+    "Required application routes were not scanned successfully": "required_routes",
+    "Compiled frontend assets were not scanned": "compiled_assets",
+    "Invalid ZAP report": "report_format",
+    "Invalid ZAP site collection": "report_sites",
+    "Out-of-scope report site": "report_scope",
+    "Invalid alert collection": "report_alerts",
+    "Invalid alert risk": "report_risk",
+}
 
 
 def allowed_origin(value):
@@ -188,11 +204,14 @@ def main():
         try:
             result = evaluate(json.loads((directory / "report.json").read_text()),
                               json.loads((directory / "coverage.json").read_text()), args.evaluate)
-        except (ValueError, KeyError, TypeError, OSError):
-            print("Sanitized integration diagnostics: " + json.dumps(safe_diagnostics(directory, args.evaluate)))
+        except (ValueError, KeyError, TypeError, OSError) as exc:
+            diagnostic = safe_diagnostics(directory, args.evaluate)
+            diagnostic["policy_failure"] = EVALUATION_FAILURES.get(str(exc), "invalid_data")
+            print("Sanitized integration diagnostics: " + json.dumps(diagnostic))
             raise
         summary_path(directory).write_text(json.dumps(result), encoding="utf-8")
         print("ZAP completed; aggregate results are in the job summary. Full reports are not public.")
+        print("Sanitized ZAP aggregate: " + json.dumps(result))
         return 1 if result["blocked"] else 0
     return 0
 
