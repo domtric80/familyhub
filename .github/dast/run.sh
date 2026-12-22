@@ -9,6 +9,9 @@ install -d -m 0755 "$DAST_OUTPUT_DIR"
 # ZAP's unprivileged user owns only the new, job-local report directory.
 sudo chown 1000:1000 "$DAST_OUTPUT_DIR"
 "${compose[@]}" config --format json | python3 .github/dast/policy.py --check-compose
+# Docker cannot create a child mountpoint inside a readonly parent bind.
+# This empty ignored directory contains no application code or dependencies.
+mkdir -p backend/vendor
 "${compose[@]}" build app frontend
 "${compose[@]}" run --rm --no-deps dependencies
 "${compose[@]}" up -d --wait --wait-timeout 240 postgres app frontend web
