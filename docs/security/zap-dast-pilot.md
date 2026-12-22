@@ -39,6 +39,11 @@ senza scansione attiva, Ajax spider o invio di form. Il target e fisso `http://w
 Gli unici percorsi ammessi sono `/`, `/login`, `/api/health`,
 `/api/auth/login-context`, `/api/auth/me`, asset statici e robots/sitemap.
 Si usano soltanto GET/HEAD, senza autenticazione o disattivazione della MFA.
+Le tre route API sono richieste con `Accept: application/json`, come il client
+JSON e il readiness probe. Una regola ZAP modifica solo quell'header di richiesta,
+su quei tre URL interni e solo GET; mai risposte/header del server. Il client HTML
+generico puo attivare il percorso Laravel di redirect web e non e coperto da questo
+contratto API: il pilota non dichiara di aver corretto o verificato quel comportamento.
 
 Il gate rifiuta target fuori scope, report mancanti/malformati, errori del tool,
 timeout, scansioni attive, code passive non completate o copertura insufficiente.
@@ -48,6 +53,8 @@ cronologia HTTP effettiva, non i nodi intermedi sintetici del Sites Tree.
 L'API `core.messages` comprende anche placeholder `TYPE_TEMPORARY=0`: solo
 quelli con timestamp zero vengono scartati. La copertura richiede record reali
 di proxy/spider/utente ZAP con timestamp positivo; tipi inattesi o attivi bloccano.
+Una successiva risposta inattesa sulle route obbligatorie non viene mascherata
+da una precedente risposta corretta: anche i risultati misti bloccano.
 Nessun filtro per host viene applicato alla lettura della cronologia: richieste
 effettive verso origini o percorsi non autorizzati restano bloccanti.
 Il readiness probe verifica anche

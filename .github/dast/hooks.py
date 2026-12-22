@@ -20,6 +20,14 @@ def zap_started(zap, target):
 def zap_tuned(zap):
     zap.spider.set_option_post_form(False)
     zap.spider.set_option_process_form(False)
+    # Match the JSON API client contract without altering any server response.
+    # A default text/html Accept can trigger Laravel's web-login redirect path.
+    result = zap.replacer.add_rule(description="familyhub-dast-json-api", enabled=True,
+        matchtype="REQ_HEADER", matchregex=False, matchstring="Accept", replacement="application/json",
+        initiators="", method="GET",
+        url=r"^http://web(?::80)?/api/(?:health|auth/(?:login-context|me))(?:\?[^#]*)?$")
+    if result != "OK":
+        raise ValueError("Could not apply the fixed JSON API request contract")
 
 
 def zap_access_target(zap, target):

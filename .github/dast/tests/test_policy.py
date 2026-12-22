@@ -149,6 +149,13 @@ class PolicyTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             policy.evaluate(report(), sample, 0)
 
+    def test_one_expected_response_cannot_hide_a_later_auth_bypass_or_error(self):
+        for status in (200, 500):
+            sample = coverage()
+            sample["responses"].append({"url": policy.TARGET + "/api/auth/me", "method": "GET", "status": status})
+            with self.assertRaises(ValueError):
+                policy.evaluate(report(), sample, 0)
+
     def test_missing_compiled_assets_cannot_pass(self):
         sample = coverage()
         sample["urls"] = sample["urls"][:-1]
@@ -241,6 +248,7 @@ class PolicyTests(unittest.TestCase):
     def test_hook_seeds_only_gets_and_disables_form_submission(self):
         from unittest.mock import Mock
         zap = Mock()
+        zap.replacer.add_rule.return_value = "OK"
         hooks.zap_started(zap, "http://web/")
         hooks.zap_tuned(zap)
         hooks.zap_access_target(zap, "http://web/")
@@ -252,6 +260,23 @@ class PolicyTests(unittest.TestCase):
             self.assertFalse(call.kwargs["followredirects"])
         with self.assertRaises(ValueError):
             hooks.zap_started(zap, "https://production.example/")
+
+    def test_json_request_header_is_scoped_and_never_changes_responses(self):
+        import re
+        from unittest.mock import Mock
+        zap = Mock()
+        zap.replacer.add_rule.return_value = "OK"
+        hooks.zap_tuned(zap)
+        rule = zap.replacer.add_rule.call_args.kwargs
+        self.assertEqual((rule["matchtype"], rule["matchstring"], rule["replacement"], rule["method"]),
+                         ("REQ_HEADER", "Accept", "application/json", "GET"))
+        for path in policy.REQUIRED_PATHS[2:]:
+            self.assertIsNotNone(re.fullmatch(rule["url"], policy.TARGET + path))
+        for url in ("http://web/", "http://web/api/admin/users", "https://production.example/api/health"):
+            self.assertIsNone(re.fullmatch(rule["url"], url))
+        zap.replacer.add_rule.return_value = "error"
+        with self.assertRaises(ValueError):
+            hooks.zap_tuned(zap)
 
     def test_completion_hook_retains_no_http_bodies_or_tokens(self):
         from unittest.mock import Mock

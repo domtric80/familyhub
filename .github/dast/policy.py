@@ -69,7 +69,9 @@ def evaluate(report, coverage, exit_code):
         if response.get("method") not in ("GET", "HEAD") or type(response.get("status")) is not int:
             raise ValueError("Disallowed HTTP method or missing status")
         path = urlsplit(response["url"]).path or "/"
-        if response["method"] == "GET" and response["status"] == EXPECTED_STATUS.get(path):
+        if response["method"] == "GET" and path in EXPECTED_STATUS:
+            if response["status"] != EXPECTED_STATUS[path]:
+                raise ValueError("Required application routes were not scanned successfully")
             seen.add(path)
         if response["method"] == "GET" and response["status"] == 200 and path.startswith("/assets/"):
             assets.add(Path(path).suffix)
