@@ -4,7 +4,9 @@ import sys
 from pathlib import Path
 from urllib.parse import urljoin
 
-sys.path.insert(0, str(Path(__file__).parent))
+# The official baseline loader executes a bare ModuleType without __file__.
+# Its fixed readonly configuration mount is the fallback, not a URL/user input.
+sys.path.insert(0, str(Path(globals().get("__file__", "/zap/config/hooks.py")).parent))
 from policy import REQUIRED_PATHS, TARGET, allowed_url
 
 OUTPUT = Path("/zap/wrk")

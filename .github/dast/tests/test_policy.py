@@ -39,6 +39,15 @@ def compose():
 
 
 class PolicyTests(unittest.TestCase):
+    def test_hook_loads_with_the_official_zap_loader_without_file_metadata(self):
+        from importlib.machinery import SourceFileLoader
+        from types import ModuleType
+        loader = SourceFileLoader("zap_hooks_fixture", str(DIRECTORY / "hooks.py"))
+        module = ModuleType(loader.name)
+        loader.exec_module(module)
+        self.assertTrue(callable(module.zap_started))
+        self.assertTrue(callable(module.zap_pre_shutdown))
+
     def test_infrastructure_diagnostics_cannot_echo_log_content(self):
         with tempfile.TemporaryDirectory() as root:
             raw = Path(root) / "raw"
