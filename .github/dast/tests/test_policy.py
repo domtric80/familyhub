@@ -79,6 +79,17 @@ class PolicyTests(unittest.TestCase):
         self.assertEqual(policy.EVALUATION_FAILURES.get("Compiled frontend assets were not scanned", "invalid_data"), "compiled_assets")
         self.assertEqual(policy.EVALUATION_FAILURES.get("DO-NOT-PUBLISH-TOKEN", "invalid_data"), "invalid_data")
 
+    def test_coverage_diagnostics_contain_only_numeric_statuses_not_http_data(self):
+        with tempfile.TemporaryDirectory() as directory:
+            sample = coverage()
+            sample["responses"][0]["url"] += "?DO-NOT-PUBLISH-TOKEN"
+            sample["responses"][0]["body"] = "DO-NOT-PUBLISH-TOKEN"
+            (Path(directory) / "coverage.json").write_text(json.dumps(sample))
+            result = policy.coverage_diagnostics(Path(directory))
+            self.assertEqual(result, {"required_route_statuses": [[200], [200], [200], [200], [401]]})
+            self.assertNotIn("DO-NOT-PUBLISH", json.dumps(result))
+            self.assertNotIn("http://", json.dumps(result))
+
     def test_complete_clean_passive_scan(self):
         result = policy.evaluate(report(), coverage(), 0)
         self.assertFalse(result["blocked"])

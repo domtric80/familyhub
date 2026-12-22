@@ -149,6 +149,26 @@ def summary_path(directory):
     return directory.with_name(directory.name + "-summary.json")
 
 
+def coverage_diagnostics(directory):
+    """Fixed route positions and HTTP status numbers, never URLs or HTTP data."""
+    try:
+        value = json.loads((directory / "coverage.json").read_text())
+        responses = value.get("responses", [])
+        if not isinstance(responses, list):
+            return {}
+        statuses = [set() for _ in REQUIRED_PATHS]
+        for row in responses:
+            if not isinstance(row, dict) or row.get("method") != "GET" or not allowed_url(row.get("url")):
+                continue
+            path = urlsplit(row["url"]).path or "/"
+            status = row.get("status")
+            if path in REQUIRED_PATHS and type(status) is int and 100 <= status <= 599:
+                statuses[REQUIRED_PATHS.index(path)].add(status)
+        return {"required_route_statuses": [sorted(group) for group in statuses]}
+    except (ValueError, KeyError, TypeError, OSError, AttributeError):
+        return {}
+
+
 def safe_diagnostics(directory, exit_code):
     """Only fixed categories and numeric source lines; never echo a log line."""
     log_path = directory.with_name(directory.name + "-zap.log")
@@ -207,6 +227,7 @@ def main():
         except (ValueError, KeyError, TypeError, OSError) as exc:
             diagnostic = safe_diagnostics(directory, args.evaluate)
             diagnostic["policy_failure"] = EVALUATION_FAILURES.get(str(exc), "invalid_data")
+            diagnostic.update(coverage_diagnostics(directory))
             print("Sanitized integration diagnostics: " + json.dumps(diagnostic))
             raise
         summary_path(directory).write_text(json.dumps(result), encoding="utf-8")
