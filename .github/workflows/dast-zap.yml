@@ -1,0 +1,52 @@
+name: FamilyHub ZAP pilot
+
+on:
+  pull_request:
+    branches: [master]
+    paths:
+      - '.github/dast/**'
+      - '.github/workflows/dast-zap.yml'
+      - 'backend/**'
+      - 'frontend/**'
+      - 'infra/nginx/default.conf'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: familyhub-zap-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  passive-dast:
+    name: ZAP passive pilot (isolated)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      COMPOSE_PROJECT_NAME: fh-zap-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - name: Checkout candidate without persisted credentials
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test scan safety and fail-closed report policy
+        run: python3 -m unittest discover -s .github/dast/tests -v
+      - name: Build and scan disposable application
+        timeout-minutes: 25
+        env:
+          DAST_OUTPUT_DIR: ${{ runner.temp }}/familyhub-zap
+        run: bash .github/dast/run.sh
+      - name: Publish only aggregate results
+        if: always()
+        env:
+          DAST_OUTPUT_DIR: ${{ runner.temp }}/familyhub-zap
+        run: python3 .github/dast/policy.py --summary
+      - name: Remove only this job's disposable stack
+        if: always()
+        env:
+          DAST_OUTPUT_DIR: ${{ runner.temp }}/familyhub-zap
+        run: bash .github/dast/cleanup.sh
+
+# No issue/comment permissions, secrets, production environment, URL input,
+# public raw reports, pull_request_target, active scan, or required-check change.
