@@ -39,6 +39,11 @@ def compose():
 
 
 class PolicyTests(unittest.TestCase):
+    def test_host_outputs_are_outside_scanner_writable_bind(self):
+        raw = Path(tempfile.gettempdir()) / "familyhub-zap"
+        self.assertNotEqual(policy.summary_path(raw).parent, raw)
+        self.assertIn('> "${DAST_OUTPUT_DIR}-zap.log"', (DIRECTORY / "run.sh").read_text())
+
     def test_complete_clean_passive_scan(self):
         result = policy.evaluate(report(), coverage(), 0)
         self.assertFalse(result["blocked"])

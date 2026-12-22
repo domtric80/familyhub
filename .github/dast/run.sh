@@ -24,5 +24,5 @@ scan_status=0
   -t http://web/ -m 1 -T 5 --autooff \
   -n /zap/config/familyhub.context --hook /zap/config/hooks.py \
   -J report.json -r report.html -z '-silent' \
-  > "$DAST_OUTPUT_DIR/zap.log" 2>&1 || scan_status=$?
+  > "${DAST_OUTPUT_DIR}-zap.log" 2>&1 || scan_status=$?
 python3 .github/dast/policy.py --evaluate "$scan_status"
