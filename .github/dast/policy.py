@@ -125,6 +125,27 @@ def summary_path(directory):
     return directory.with_name(directory.name + "-summary.json")
 
 
+def safe_diagnostics(directory, exit_code):
+    """Only fixed categories and numeric source lines; never echo a log line."""
+    log_path = directory.with_name(directory.name + "-zap.log")
+    text = log_path.read_text(encoding="utf-8", errors="replace") if log_path.exists() else ""
+    categories = {
+        "permission_denied": r"(?i)permission denied|read-only file system",
+        "missing_file": r"(?i)no such file|not found|does not exist",
+        "cli_options": r"(?i)not recognized|unrecognized argument|invalid option|usage:",
+        "python_import": r"ModuleNotFoundError|ImportError",
+        "python_exception": r"Traceback|AttributeError|TypeError|NameError|ValueError",
+        "context_import": r"(?i)failed to load context|could not find custom hooks",
+        "zap_startup": r"(?i)failed to start zap|unable to start zap",
+        "tool_error": r"(?i)error|exception",
+    }
+    frames = re.findall(r'File "[^"\n]*/(hooks\.py|policy\.py|zap-baseline\.py|zap_common\.py)", line ([0-9]+)', text)
+    return {"scanner_exit": exit_code, "report_present": (directory / "report.json").exists(),
+            "coverage_present": (directory / "coverage.json").exists(),
+            "categories": [name for name, pattern in categories.items() if re.search(pattern, text)],
+            "integration_frames": [f"{name}:{int(line)}" for name, line in frames]}
+
+
 def write_summary(directory):
     result_path = summary_path(directory)
     result = json.loads(result_path.read_text()) if result_path.exists() else None
@@ -155,8 +176,12 @@ def main():
     elif args.summary:
         write_summary(directory)
     else:
-        result = evaluate(json.loads((directory / "report.json").read_text()),
-                          json.loads((directory / "coverage.json").read_text()), args.evaluate)
+        try:
+            result = evaluate(json.loads((directory / "report.json").read_text()),
+                              json.loads((directory / "coverage.json").read_text()), args.evaluate)
+        except (ValueError, KeyError, TypeError, OSError):
+            print("Sanitized integration diagnostics: " + json.dumps(safe_diagnostics(directory, args.evaluate)))
+            raise
         summary_path(directory).write_text(json.dumps(result), encoding="utf-8")
         print("ZAP completed; aggregate results are in the job summary. Full reports are not public.")
         return 1 if result["blocked"] else 0

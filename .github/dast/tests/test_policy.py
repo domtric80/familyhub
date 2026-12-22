@@ -39,6 +39,17 @@ def compose():
 
 
 class PolicyTests(unittest.TestCase):
+    def test_infrastructure_diagnostics_cannot_echo_log_content(self):
+        with tempfile.TemporaryDirectory() as root:
+            raw = Path(root) / "raw"
+            raw.mkdir()
+            raw.with_name("raw-zap.log").write_text('Traceback: DO-NOT-PUBLISH-TOKEN\nFile "/zap/config/hooks.py", line 12\nModuleNotFoundError: https://private.example/secret\n')
+            diagnostic = policy.safe_diagnostics(raw, 3)
+            self.assertEqual(diagnostic["integration_frames"], ["hooks.py:12"])
+            self.assertIn("python_import", diagnostic["categories"])
+            self.assertNotIn("DO-NOT-PUBLISH", json.dumps(diagnostic))
+            self.assertNotIn("private.example", json.dumps(diagnostic))
+
     def test_host_outputs_are_outside_scanner_writable_bind(self):
         raw = Path(tempfile.gettempdir()) / "familyhub-zap"
         self.assertNotEqual(policy.summary_path(raw).parent, raw)
