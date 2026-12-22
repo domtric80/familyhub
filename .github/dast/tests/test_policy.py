@@ -52,10 +52,11 @@ class PolicyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             raw = Path(root) / "raw"
             raw.mkdir()
-            raw.with_name("raw-zap.log").write_text('Traceback: DO-NOT-PUBLISH-TOKEN\nFile "/zap/config/hooks.py", line 12\nModuleNotFoundError: https://private.example/secret\n')
+            raw.with_name("raw-zap.log").write_text('Traceback: DO-NOT-PUBLISH-TOKEN\nFile "/zap/config/hooks.py", line 12\nModuleNotFoundError: https://private.example/secret\nFAMILYHUB_SCOPE_REJECTED=declared_static\nFAMILYHUB_SCOPE_REJECTED=DO-NOT-PUBLISH-TOKEN\n')
             diagnostic = policy.safe_diagnostics(raw, 3)
             self.assertEqual(diagnostic["integration_frames"], ["hooks.py:12"])
             self.assertIn("python_import", diagnostic["categories"])
+            self.assertEqual(diagnostic["scope_rejections"], ["declared_static"])
             self.assertNotIn("DO-NOT-PUBLISH", json.dumps(diagnostic))
             self.assertNotIn("private.example", json.dumps(diagnostic))
 

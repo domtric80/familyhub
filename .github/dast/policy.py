@@ -151,6 +151,7 @@ def safe_diagnostics(directory, exit_code):
     return {"scanner_exit": exit_code, "report_present": (directory / "report.json").exists(),
             "coverage_present": (directory / "coverage.json").exists(),
             "categories": [name for name, pattern in categories.items() if re.search(pattern, text)],
+            "scope_rejections": re.findall(r"FAMILYHUB_SCOPE_REJECTED=(method|origin|declared_static|path)\b", text),
             "integration_frames": [f"{name}:{int(line)}" for name, line in frames]}
 
 

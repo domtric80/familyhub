@@ -45,6 +45,13 @@ def zap_pre_shutdown(zap):
             url = urljoin(TARGET + "/", url)
             status = int(message["responseHeader"].splitlines()[0].split()[1])
             if method not in ("GET", "HEAD") or not allowed_url(url):
+                # Fixed classifications only: never disclose a URL, response or token.
+                from urllib.parse import urlsplit
+                reason = ("method" if method not in ("GET", "HEAD") else
+                          "origin" if not allowed_origin(url) else
+                          "declared_static" if urlsplit(url).path in
+                          ("/favicon.svg", "/favicon.ico", "/fonts.css", "/cuba.css") else "path")
+                print("FAMILYHUB_SCOPE_REJECTED=" + reason)
                 raise ValueError("Scanner sent a disallowed method or URL")
             records.append({"url": url, "method": method, "status": status})
         if len(messages) < 500:
