@@ -41,6 +41,17 @@ def zap_pre_shutdown(zap):
         # Do not filter by target: any actual foreign request must be rejected.
         messages = zap.core.messages(start=start, count=500)
         for message in messages:
+            # CoreAPI includes TYPE_TEMPORARY=0 Sites Tree placeholders too.
+            # SiteMap.createReference clones a request but never sends it; its
+            # timestamp is zero. Never accept these as HTTP coverage.
+            history_type = str(message.get("type", ""))
+            timestamp = int(message.get("timestamp", -1))
+            if history_type == "0" and timestamp == 0:
+                continue
+            # TYPE_PROXIED=1, TYPE_SPIDER=2, TYPE_ZAP_USER=15 are real requests.
+            # Unknown/active/fuzzing/pending-task records are not a passive pass.
+            if history_type not in ("1", "2", "15") or timestamp <= 0:
+                raise ValueError("Unexpected or incomplete HTTP history record")
             method, url, _ = message["requestHeader"].splitlines()[0].split(" ", 2)
             url = urljoin(TARGET + "/", url)
             status = int(message["responseHeader"].splitlines()[0].split()[1])
@@ -58,8 +69,6 @@ def zap_pre_shutdown(zap):
                           "static_path" if path.startswith(("/fonts/", "/images/")) else
                           "nested_path" if "/" in path.strip("/") else "root_path")
                 print("FAMILYHUB_SCOPE_REJECTED=" + reason)
-                print("FAMILYHUB_PATH_SHAPE=" + json.dumps({"length": len(path), "segments": len(path.strip("/").split("/")),
-                    "trailing_slash": path.endswith("/"), "percent_escaped": "%" in path}))
                 raise ValueError("Scanner sent a disallowed method or URL")
             records.append({"url": url, "method": method, "status": status})
         if len(messages) < 500:

@@ -41,6 +41,9 @@ timeout, scansioni attive, code passive non completate o copertura insufficiente
 Deve osservare in ZAP le cinque risposte attese, incluso il 401 anonimo su
 `/api/auth/me`, e gli asset JS/CSS compilati con risposta 200. La prova usa la
 cronologia HTTP effettiva, non i nodi intermedi sintetici del Sites Tree.
+L'API `core.messages` comprende anche placeholder `TYPE_TEMPORARY=0`: solo
+quelli con timestamp zero vengono scartati. La copertura richiede record reali
+di proxy/spider/utente ZAP con timestamp positivo; tipi inattesi o attivi bloccano.
 Nessun filtro per host viene applicato alla lettura della cronologia: richieste
 effettive verso origini o percorsi non autorizzati restano bloccanti.
 Il readiness probe verifica anche

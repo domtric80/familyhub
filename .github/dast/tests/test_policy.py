@@ -226,7 +226,7 @@ class PolicyTests(unittest.TestCase):
         from unittest.mock import Mock
         zap = Mock()
         zap.core.urls.return_value = coverage()["urls"]
-        zap.core.messages.return_value = [{"requestHeader": "GET http://web/ HTTP/1.1\r\n",
+        zap.core.messages.return_value = [{"type": "15", "timestamp": "1", "requestHeader": "GET http://web/ HTTP/1.1\r\n",
             "responseHeader": "HTTP/1.1 200 OK\r\nSet-Cookie: DO-NOT-PUBLISH-TOKEN\r\n",
             "responseBody": "DO-NOT-PUBLISH-TOKEN"}]
         zap.ascan.scans = []
@@ -242,8 +242,9 @@ class PolicyTests(unittest.TestCase):
         from unittest.mock import Mock
         zap = Mock()
         zap.core.urls.return_value = coverage()["urls"] + ["http://web/api", "http://web/api/auth", "http://web/assets"]
-        zap.core.messages.return_value = [{"requestHeader": f"{r['method']} {r['url']} HTTP/1.1\r\n",
+        zap.core.messages.return_value = [{"type": "2", "timestamp": "1", "requestHeader": f"{r['method']} {r['url']} HTTP/1.1\r\n",
             "responseHeader": f"HTTP/1.1 {r['status']} status\r\n"} for r in coverage()["responses"]]
+        zap.core.messages.return_value += [{"type": "0", "timestamp": "0", "requestHeader": "GET http://web/api HTTP/1.1\r\n"}]
         zap.ascan.scans = []
         zap.pscan.records_to_scan = "0"
         with tempfile.TemporaryDirectory() as directory:
@@ -252,9 +253,28 @@ class PolicyTests(unittest.TestCase):
             proof = json.loads((Path(directory) / "coverage.json").read_text())
             self.assertFalse(policy.evaluate(report(), proof, 0)["blocked"])
         self.assertNotIn("baseurl", zap.core.messages.call_args.kwargs)
-        zap.core.messages.return_value.append({"requestHeader": "GET http://foreign.example/ HTTP/1.1\r\n", "responseHeader": "HTTP/1.1 200 OK\r\n"})
+        zap.core.messages.return_value.append({"type": "1", "timestamp": "1", "requestHeader": "GET http://foreign.example/ HTTP/1.1\r\n", "responseHeader": "HTTP/1.1 200 OK\r\n"})
         with self.assertRaises(ValueError):
             hooks.zap_pre_shutdown(zap)
+
+    def test_synthetic_history_cannot_provide_http_coverage(self):
+        from unittest.mock import Mock
+        zap = Mock()
+        zap.core.urls.return_value = coverage()["urls"]
+        zap.core.messages.return_value = [{"type": "0", "timestamp": "0", "requestHeader": f"GET {url} HTTP/1.1\r\n",
+            "responseHeader": "HTTP/1.1 200 OK\r\n"} for url in coverage()["urls"]]
+        zap.ascan.scans = []
+        zap.pscan.records_to_scan = "0"
+        with tempfile.TemporaryDirectory() as directory:
+            with patch.object(hooks, "OUTPUT", Path(directory)):
+                hooks.zap_pre_shutdown(zap)
+            proof = json.loads((Path(directory) / "coverage.json").read_text())
+            with self.assertRaises(ValueError):
+                policy.evaluate(report(), proof, 0)
+        for kind, timestamp in (("0", "1"), ("3", "1"), ("8", "1"), ("2", "0"), ("unknown", "1")):
+            zap.core.messages.return_value = [{"type": kind, "timestamp": timestamp}]
+            with self.assertRaises(ValueError):
+                hooks.zap_pre_shutdown(zap)
 
 
 if __name__ == "__main__":
