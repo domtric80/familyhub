@@ -173,7 +173,8 @@ class PolicyTests(unittest.TestCase):
 
     def test_context_is_fixed_and_read_only_in_scope(self):
         root = ET.parse(DIRECTORY / "familyhub.context").getroot()
-        scope = root.find("context/incregex").text
+        # Exact serialization key from ZAP Context.CONTEXT_CONFIG_INC_REGEXES.
+        scope = root.find("context/incregexes").text
         import re
         self.assertTrue(re.fullmatch(scope, "http://web/api/health"))
         self.assertIsNone(re.fullmatch(scope, "https://production.example/"))
