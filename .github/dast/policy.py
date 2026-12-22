@@ -13,20 +13,24 @@ EXPECTED_STATUS = {path: 401 if path == "/api/auth/me" else 200 for path in REQU
 RISKS = ("Informational", "Low", "Medium", "High")
 
 
-def allowed_url(value):
+def allowed_origin(value):
     if not isinstance(value, str):
         return False
     try:
         parsed = urlsplit(value)
-        path = parsed.path or "/"
         return (parsed.scheme == "http" and parsed.hostname == "web" and parsed.port in (None, 80)
-                and parsed.username is None and parsed.password is None and not parsed.fragment
-                and (path in REQUIRED_PATHS or path in ("/robots.txt", "/sitemap.xml")
-                     or (path.startswith("/assets/")
-                         and re.fullmatch(r"/assets/[A-Za-z0-9_./-]+", path)
-                         and not any(part in (".", "..") for part in path.split("/")))))
+                and parsed.username is None and parsed.password is None and not parsed.fragment)
     except ValueError:
         return False
+
+
+def allowed_url(value):
+    if not allowed_origin(value):
+        return False
+    path = urlsplit(value).path or "/"
+    return bool(path in REQUIRED_PATHS or path in ("/robots.txt", "/sitemap.xml")
+                or (path.startswith("/assets/") and re.fullmatch(r"/assets/[A-Za-z0-9_./-]+", path)
+                    and not any(part in (".", "..") for part in path.split("/"))))
 
 
 def evaluate(report, coverage, exit_code):
@@ -42,7 +46,7 @@ def evaluate(report, coverage, exit_code):
         raise ValueError("Missing or out-of-scope visited URLs")
     if not isinstance(responses, list) or not responses:
         raise ValueError("Missing HTTP response coverage")
-    seen = set()
+    seen, assets = set(), set()
     for response in responses:
         if not isinstance(response, dict) or not allowed_url(response.get("url")):
             raise ValueError("Invalid HTTP response coverage")
@@ -51,9 +55,13 @@ def evaluate(report, coverage, exit_code):
         path = urlsplit(response["url"]).path
         if response["method"] == "GET" and response["status"] == EXPECTED_STATUS.get(path):
             seen.add(path)
+        if response["method"] == "GET" and response["status"] == 200 and path.startswith("/assets/"):
+            assets.add(Path(path).suffix)
     if seen != set(REQUIRED_PATHS):
         raise ValueError("Required application routes were not scanned successfully")
-    if not any(urlsplit(url).path.endswith(".js") for url in urls) or not any(urlsplit(url).path.endswith(".css") for url in urls):
+    if (not {".js", ".css"}.issubset(assets)
+            or not any(urlsplit(url).path.endswith(".js") for url in urls)
+            or not any(urlsplit(url).path.endswith(".css") for url in urls)):
         raise ValueError("Compiled frontend assets were not scanned")
     if not isinstance(report, dict) or not isinstance(report.get("@version"), str) or not report["@version"]:
         raise ValueError("Invalid ZAP report")

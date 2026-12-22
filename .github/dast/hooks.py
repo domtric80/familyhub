@@ -7,7 +7,7 @@ from urllib.parse import urljoin
 # The official baseline loader executes a bare ModuleType without __file__.
 # Its fixed readonly configuration mount is the fallback, not a URL/user input.
 sys.path.insert(0, str(Path(globals().get("__file__", "/zap/config/hooks.py")).parent))
-from policy import REQUIRED_PATHS, TARGET, allowed_url
+from policy import REQUIRED_PATHS, TARGET, allowed_origin, allowed_url
 
 OUTPUT = Path("/zap/wrk")
 
@@ -32,11 +32,14 @@ def zap_access_target(zap, target):
 
 def zap_pre_shutdown(zap):
     urls = zap.core.urls()
-    if not isinstance(urls, list) or not all(allowed_url(url) for url in urls):
+    # The Sites Tree contains synthetic parent nodes (e.g. /api/auth).
+    # They are not evidence of an HTTP request; still reject foreign origins.
+    if not isinstance(urls, list) or not all(allowed_origin(url) for url in urls):
         raise ValueError("Scanner observed an out-of-scope URL")
     records = []
     for start in range(0, 5000, 500):
-        messages = zap.core.messages(baseurl=TARGET, start=start, count=500)
+        # Do not filter by target: any actual foreign request must be rejected.
+        messages = zap.core.messages(start=start, count=500)
         for message in messages:
             method, url, _ = message["requestHeader"].splitlines()[0].split(" ", 2)
             url = urljoin(TARGET + "/", url)
@@ -48,6 +51,6 @@ def zap_pre_shutdown(zap):
             break
     else:
         raise ValueError("Unexpectedly large scan history")
-    proof = {"target": TARGET, "completed": True, "urls": urls, "responses": records,
+    proof = {"target": TARGET, "completed": True, "urls": sorted({row["url"] for row in records}), "responses": records,
              "active_scans": len(zap.ascan.scans), "passive_remaining": int(zap.pscan.records_to_scan)}
     (OUTPUT / "coverage.json").write_text(json.dumps(proof), encoding="utf-8")

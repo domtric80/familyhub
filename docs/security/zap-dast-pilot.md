@@ -39,7 +39,11 @@ Si usano soltanto GET/HEAD, senza autenticazione o disattivazione della MFA.
 Il gate rifiuta target fuori scope, report mancanti/malformati, errori del tool,
 timeout, scansioni attive, code passive non completate o copertura insufficiente.
 Deve osservare in ZAP le cinque risposte attese, incluso il 401 anonimo su
-`/api/auth/me`, e gli asset JS/CSS compilati. Il readiness probe verifica anche
+`/api/auth/me`, e gli asset JS/CSS compilati con risposta 200. La prova usa la
+cronologia HTTP effettiva, non i nodi intermedi sintetici del Sites Tree.
+Nessun filtro per host viene applicato alla lettura della cronologia: richieste
+effettive verso origini o percorsi non autorizzati restano bloccanti.
+Il readiness probe verifica anche
 che siano davvero frontend/API FamilyHub, non una pagina nginx o un redirect.
 
 Gli alert **High** bloccano. Medium/Low/Informational restano conteggiati e

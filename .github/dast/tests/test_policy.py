@@ -17,8 +17,8 @@ def coverage():
     paths = list(policy.REQUIRED_PATHS) + ["/assets/app.js", "/assets/app.css"]
     return {"target": policy.TARGET, "completed": True, "active_scans": 0, "passive_remaining": 0,
             "urls": [policy.TARGET + path for path in paths],
-            "responses": [{"url": policy.TARGET + path, "method": "GET", "status": status}
-                          for path, status in policy.EXPECTED_STATUS.items()]}
+            "responses": [{"url": policy.TARGET + path, "method": "GET", "status": policy.EXPECTED_STATUS.get(path, 200)}
+                          for path in paths]}
 
 
 def report(risk=None):
@@ -113,13 +113,19 @@ class PolicyTests(unittest.TestCase):
 
     def test_authenticated_response_is_not_accepted_as_anonymous_401(self):
         sample = coverage()
-        sample["responses"][-1]["status"] = 200
+        sample["responses"][4]["status"] = 200
         with self.assertRaises(ValueError):
             policy.evaluate(report(), sample, 0)
 
     def test_missing_compiled_assets_cannot_pass(self):
         sample = coverage()
         sample["urls"] = sample["urls"][:-1]
+        with self.assertRaises(ValueError):
+            policy.evaluate(report(), sample, 0)
+
+    def test_asset_error_responses_cannot_pass(self):
+        sample = coverage()
+        sample["responses"][-1]["status"] = 500
         with self.assertRaises(ValueError):
             policy.evaluate(report(), sample, 0)
 
@@ -230,6 +236,24 @@ class PolicyTests(unittest.TestCase):
             proof = (Path(directory) / "coverage.json").read_text()
             self.assertNotIn("DO-NOT-PUBLISH-TOKEN", proof)
             self.assertEqual(json.loads(proof)["active_scans"], 0)
+
+    def test_history_proves_requests_not_synthetic_site_tree_parents(self):
+        from unittest.mock import Mock
+        zap = Mock()
+        zap.core.urls.return_value = coverage()["urls"] + ["http://web/api", "http://web/api/auth", "http://web/assets"]
+        zap.core.messages.return_value = [{"requestHeader": f"{r['method']} {r['url']} HTTP/1.1\r\n",
+            "responseHeader": f"HTTP/1.1 {r['status']} status\r\n"} for r in coverage()["responses"]]
+        zap.ascan.scans = []
+        zap.pscan.records_to_scan = "0"
+        with tempfile.TemporaryDirectory() as directory:
+            with patch.object(hooks, "OUTPUT", Path(directory)):
+                hooks.zap_pre_shutdown(zap)
+            proof = json.loads((Path(directory) / "coverage.json").read_text())
+            self.assertFalse(policy.evaluate(report(), proof, 0)["blocked"])
+        self.assertNotIn("baseurl", zap.core.messages.call_args.kwargs)
+        zap.core.messages.return_value.append({"requestHeader": "GET http://foreign.example/ HTTP/1.1\r\n", "responseHeader": "HTTP/1.1 200 OK\r\n"})
+        with self.assertRaises(ValueError):
+            hooks.zap_pre_shutdown(zap)
 
 
 if __name__ == "__main__":
