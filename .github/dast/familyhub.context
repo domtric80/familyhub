@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<configuration>
+  <context>
+    <name>familyhub-dast</name>
+    <desc>Anonymous passive pilot; job-local web service and static assets only.</desc>
+    <inscope>true</inscope>
+    <incregex>http://web(?::80)?/(?:|login|robots\.txt|sitemap\.xml|api/(?:health|auth/(?:login-context|me))|assets/[^?#]+)(?:\?[^#]*)?</incregex>
+  </context>
+</configuration>

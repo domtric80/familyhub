@@ -1,0 +1,207 @@
+import json
+import os
+import sys
+import tempfile
+import unittest
+import xml.etree.ElementTree as ET
+from pathlib import Path
+from unittest.mock import patch
+
+DIRECTORY = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(DIRECTORY))
+import policy
+import hooks
+
+
+def coverage():
+    paths = list(policy.REQUIRED_PATHS) + ["/assets/app.js", "/assets/app.css"]
+    return {"target": policy.TARGET, "completed": True, "active_scans": 0, "passive_remaining": 0,
+            "urls": [policy.TARGET + path for path in paths],
+            "responses": [{"url": policy.TARGET + path, "method": "GET", "status": status}
+                          for path, status in policy.EXPECTED_STATUS.items()]}
+
+
+def report(risk=None):
+    alerts = [] if risk is None else [{"riskcode": str(risk), "evidence": "DO-NOT-PUBLISH-TOKEN"}]
+    return {"@version": "2.17.1", "site": [{"@name": policy.TARGET, "alerts": alerts}]}
+
+
+def compose():
+    project = "fh-zap-123-1"
+    services = {name: {"networks": {"dependencies" if name == "dependencies" else "scan": None}}
+                for name in ("dependencies", "postgres", "app", "frontend", "web", "zap")}
+    services["app"]["environment"] = {"DB_HOST": "postgres", "DB_DATABASE": "familyhub_dast",
+        "APP_ENV": "production", "APP_DEBUG": "false", "MAIL_MAILER": "array", "QUEUE_CONNECTION": "sync"}
+    return {"services": services, "networks": {
+        "scan": {"name": project + "_scan", "internal": True},
+        "dependencies": {"name": project + "_dependencies"}},
+        "volumes": {"vendor": {"name": project + "_vendor"}}}
+
+
+class PolicyTests(unittest.TestCase):
+    def test_complete_clean_passive_scan(self):
+        result = policy.evaluate(report(), coverage(), 0)
+        self.assertFalse(result["blocked"])
+        self.assertEqual(result["required_routes"], 5)
+
+    def test_high_findings_block(self):
+        self.assertTrue(policy.evaluate(report(3), coverage(), 2)["blocked"])
+
+    def test_lower_risks_are_counted_not_hidden(self):
+        for risk in range(3):
+            result = policy.evaluate(report(risk), coverage(), 2)
+            self.assertFalse(result["blocked"])
+            self.assertEqual(result["counts"][policy.RISKS[risk]], 1)
+
+    def test_scanner_error_timeout_and_unexpected_fail_exit_block(self):
+        for code in (None, True, 1, 3, 124, 137, -1):
+            with self.assertRaises(ValueError):
+                policy.evaluate(report(), coverage(), code)
+
+    def test_no_report_and_invalid_report_cannot_pass(self):
+        for value in (None, {}, {"@version": "2.17.1", "site": {}},
+                      {"@version": "2.17.1", "site": [{"@name": policy.TARGET, "alerts": None}]}):
+            with self.assertRaises(ValueError):
+                policy.evaluate(value, coverage(), 0)
+
+    def test_no_coverage_or_incomplete_scanner_cannot_pass(self):
+        for key, value in (("completed", False), ("target", "https://production.example"),
+                           ("active_scans", 1), ("active_scans", False),
+                           ("passive_remaining", 1), ("urls", []), ("responses", [])):
+            sample = coverage()
+            sample[key] = value
+            with self.assertRaises(ValueError):
+                policy.evaluate(report(), sample, 0)
+
+    def test_login_only_scan_cannot_pass(self):
+        sample = coverage()
+        sample["responses"] = sample["responses"][:2]
+        with self.assertRaises(ValueError):
+            policy.evaluate(report(), sample, 0)
+
+    def test_frontend_and_api_success_must_be_observed_by_zap(self):
+        for index in range(5):
+            sample = coverage()
+            sample["responses"][index]["status"] = 500
+            with self.assertRaises(ValueError):
+                policy.evaluate(report(), sample, 0)
+
+    def test_authenticated_response_is_not_accepted_as_anonymous_401(self):
+        sample = coverage()
+        sample["responses"][-1]["status"] = 200
+        with self.assertRaises(ValueError):
+            policy.evaluate(report(), sample, 0)
+
+    def test_missing_compiled_assets_cannot_pass(self):
+        sample = coverage()
+        sample["urls"] = sample["urls"][:-1]
+        with self.assertRaises(ValueError):
+            policy.evaluate(report(), sample, 0)
+
+    def test_external_targets_and_destructive_paths_are_not_allowed(self):
+        for url in ("https://web/", "http://web.evil/", "http://web@evil/", "http://web:8100/",
+                    "http://example.org/", "http://web/api/auth/logout", "http://web/api/admin/users",
+                    "http://web/assets/../logout", "http://web/assets/%2e%2e/logout"):
+            self.assertFalse(policy.allowed_url(url), url)
+
+    def test_post_method_cannot_pass(self):
+        sample = coverage()
+        sample["responses"][0]["method"] = "POST"
+        with self.assertRaises(ValueError):
+            policy.evaluate(report(), sample, 0)
+
+    def test_external_report_site_cannot_pass(self):
+        sample = report()
+        sample["site"][0]["@name"] = "http://external.example"
+        with self.assertRaises(ValueError):
+            policy.evaluate(sample, coverage(), 0)
+
+    def test_unknown_alert_risk_cannot_pass(self):
+        for risk in ("unknown", -1, 4, None):
+            sample = report(1)
+            sample["site"][0]["alerts"][0]["riskcode"] = risk
+            with self.assertRaises(ValueError):
+                policy.evaluate(sample, coverage(), 0)
+
+    def test_summary_never_prints_finding_evidence(self):
+        with tempfile.TemporaryDirectory() as directory:
+            directory = Path(directory)
+            result = policy.evaluate(report(3), coverage(), 2)
+            (directory / "summary.json").write_text(json.dumps(result))
+            path = directory / "public.md"
+            with patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": str(path)}):
+                policy.write_summary(directory)
+            text = path.read_text()
+            self.assertIn("BLOCKED", text)
+            self.assertNotIn("DO-NOT-PUBLISH-TOKEN", text)
+            self.assertNotIn("http://web", text)
+
+    def test_missing_result_is_marked_incomplete(self):
+        with tempfile.TemporaryDirectory() as directory:
+            directory = Path(directory)
+            path = directory / "summary.md"
+            with patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": str(path)}):
+                policy.write_summary(directory)
+            self.assertIn("INCOMPLETE", path.read_text())
+
+    def test_context_is_fixed_and_read_only_in_scope(self):
+        root = ET.parse(DIRECTORY / "familyhub.context").getroot()
+        scope = root.find("context/incregex").text
+        import re
+        self.assertTrue(re.fullmatch(scope, "http://web/api/health"))
+        self.assertIsNone(re.fullmatch(scope, "https://production.example/"))
+        self.assertIsNone(re.fullmatch(scope, "http://web/api/auth/logout"))
+
+    def test_compose_policy_accepts_only_disposable_project(self):
+        policy.validate_compose(compose(), "fh-zap-123-1", DIRECTORY.parents[1], "/tmp/reports")
+
+    def test_shared_runtime_network_and_published_port_are_rejected(self):
+        for mutate in (
+            lambda c: c["services"]["web"].update(ports=[{"published": "80"}]),
+            lambda c: c["networks"]["scan"].update(internal=False),
+            lambda c: c["networks"]["scan"].update(external=True),
+            lambda c: c["services"]["zap"].update(networks={"dependencies": None}),
+            lambda c: c["services"]["app"]["environment"].update(DB_HOST="shared-db"),
+            lambda c: c["volumes"]["vendor"].update(name="production_vendor"),
+            lambda c: c["services"]["zap"].update(privileged=True),
+            lambda c: c["services"]["app"].update(volumes=[{"type": "bind", "source": "/var/run/docker.sock", "target": "/socket"}]),
+            lambda c: c["services"]["app"].update(volumes=[{"type": "bind", "source": "/production", "target": "/var/www/html", "read_only": True}]),
+        ):
+            sample = compose()
+            mutate(sample)
+            with self.assertRaises(ValueError):
+                policy.validate_compose(sample, "fh-zap-123-1", DIRECTORY.parents[1], "/tmp/reports")
+
+    def test_hook_seeds_only_gets_and_disables_form_submission(self):
+        from unittest.mock import Mock
+        zap = Mock()
+        hooks.zap_started(zap, "http://web/")
+        hooks.zap_tuned(zap)
+        zap.spider.set_option_post_form.assert_called_once_with(False)
+        zap.spider.set_option_process_form.assert_called_once_with(False)
+        self.assertEqual(zap.core.access_url.call_count, 5)
+        for call in zap.core.access_url.call_args_list:
+            self.assertTrue(policy.allowed_url(call.args[0]))
+            self.assertFalse(call.kwargs["followredirects"])
+        with self.assertRaises(ValueError):
+            hooks.zap_started(zap, "https://production.example/")
+
+    def test_completion_hook_retains_no_http_bodies_or_tokens(self):
+        from unittest.mock import Mock
+        zap = Mock()
+        zap.core.urls.return_value = coverage()["urls"]
+        zap.core.messages.return_value = [{"requestHeader": "GET http://web/ HTTP/1.1\r\n",
+            "responseHeader": "HTTP/1.1 200 OK\r\nSet-Cookie: DO-NOT-PUBLISH-TOKEN\r\n",
+            "responseBody": "DO-NOT-PUBLISH-TOKEN"}]
+        zap.ascan.scans = []
+        zap.pscan.records_to_scan = "0"
+        with tempfile.TemporaryDirectory() as directory:
+            with patch.object(hooks, "OUTPUT", Path(directory)):
+                hooks.zap_pre_shutdown(zap)
+            proof = (Path(directory) / "coverage.json").read_text()
+            self.assertNotIn("DO-NOT-PUBLISH-TOKEN", proof)
+            self.assertEqual(json.loads(proof)["active_scans"], 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

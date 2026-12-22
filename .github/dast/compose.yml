@@ -1,0 +1,123 @@
+name: ${COMPOSE_PROJECT_NAME:?Run only through the dedicated DAST job}
+
+x-php: &php
+  image: ${COMPOSE_PROJECT_NAME:?}-php
+  working_dir: /var/www/html
+  security_opt: [no-new-privileges:true]
+
+services:
+  dependencies:
+    <<: *php
+    profiles: [tools]
+    command: [composer, install, --no-interaction, --prefer-dist, --no-scripts, --no-plugins, --no-progress]
+    volumes:
+      - ../../backend:/var/www/html:ro
+      - vendor:/var/www/html/vendor
+    networks: [dependencies]
+
+  postgres:
+    image: postgres:16-alpine@sha256:cf78e76683b9ca8c5733cbbdce6c9262b45b6767934dd0a95e671f9a0fc20685
+    environment:
+      POSTGRES_DB: familyhub_dast
+      POSTGRES_USER: familyhub_dast
+      POSTGRES_PASSWORD: dast-fixture-only-not-a-real-password
+    tmpfs: [/var/lib/postgresql/data]
+    networks: [scan]
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -U familyhub_dast -d familyhub_dast]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  app:
+    <<: *php
+    build:
+      context: ../../backend
+      dockerfile: Dockerfile
+    command: [sh, /dast/start-app.sh]
+    environment:
+      FAMILYHUB_DAST_FIXTURE: '1'
+      APP_ENV: production
+      APP_DEBUG: 'false'
+      APP_URL: http://web
+      APP_KEY: base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+      DB_CONNECTION: pgsql
+      DB_HOST: postgres
+      DB_PORT: '5432'
+      DB_DATABASE: familyhub_dast
+      DB_USERNAME: familyhub_dast
+      DB_PASSWORD: dast-fixture-only-not-a-real-password
+      SESSION_DRIVER: file
+      CACHE_STORE: file
+      QUEUE_CONNECTION: sync
+      MAIL_MAILER: array
+      FILESYSTEM_DISK: local
+      LOG_CHANNEL: stderr
+      LOG_LEVEL: error
+      FAMILYHUB_ENSURE_LOCAL_ADMIN_PASSWORD: 'false'
+    volumes:
+      - ../../backend:/var/www/html:ro
+      - vendor:/var/www/html/vendor:ro
+      - ./start-app.sh:/dast/start-app.sh:ro
+    tmpfs: [/var/www/html/storage, /var/www/html/bootstrap/cache]
+    networks: [scan]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, php, -r, "exit(@file_get_contents('http://127.0.0.1:8000/api/health') === false ? 1 : 0);"]
+      interval: 3s
+      timeout: 3s
+      retries: 40
+
+  frontend:
+    image: ${COMPOSE_PROJECT_NAME:?}-frontend
+    build:
+      context: ../../frontend
+      dockerfile: Dockerfile.prod
+      args:
+        VITE_API_URL: /api
+        VITE_MAPTILER_KEY: ''
+    # Port-only fixture adaptation to the unchanged HTTP ingress config.
+    command: [sh, -ec, "sed -i 's/listen 80;/listen 5173;/' /etc/nginx/conf.d/default.conf; exec nginx -g 'daemon off;'"]
+    networks: [scan]
+    security_opt: [no-new-privileges:true]
+
+  web:
+    image: nginx:1.27-alpine@sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10
+    volumes:
+      - ../../infra/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+    networks: [scan]
+    security_opt: [no-new-privileges:true]
+    depends_on:
+      app:
+        condition: service_healthy
+      frontend:
+        condition: service_started
+    healthcheck:
+      test: [CMD-SHELL, wget -q -O /dev/null http://127.0.0.1/]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  zap:
+    image: ghcr.io/zaproxy/zaproxy:2.17.1@sha256:d0fa70b1d435b883ed66ab97f8b50a5406dc75e9fbaeef80a8884293c8f9437c
+    profiles: [tools]
+    environment:
+      JAVA_OPTS: -Xmx1024m
+    volumes:
+      - .:/zap/config:ro
+      - ${DAST_OUTPUT_DIR:?Temporary runner directory required}:/zap/wrk
+    networks: [scan]
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+
+networks:
+  scan:
+    internal: true
+  dependencies:
+    # Only the stopped package installer uses this network, never the app/ZAP.
+    driver: bridge
+
+volumes:
+  vendor:

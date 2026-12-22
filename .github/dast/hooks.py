@@ -1,0 +1,45 @@
+"""Official baseline-script hooks: GET-only seeds and independent coverage proof."""
+import json
+import sys
+from pathlib import Path
+from urllib.parse import urljoin
+
+sys.path.insert(0, str(Path(__file__).parent))
+from policy import REQUIRED_PATHS, TARGET, allowed_url
+
+OUTPUT = Path("/zap/wrk")
+
+
+def zap_started(zap, target):
+    if target != TARGET + "/":
+        raise ValueError("Only the fixed disposable target is permitted")
+
+
+def zap_tuned(zap):
+    zap.spider.set_option_post_form(False)
+    zap.spider.set_option_process_form(False)
+    for path in REQUIRED_PATHS:
+        zap.core.access_url(TARGET + path, followredirects=False)
+
+
+def zap_pre_shutdown(zap):
+    urls = zap.core.urls()
+    if not isinstance(urls, list) or not all(allowed_url(url) for url in urls):
+        raise ValueError("Scanner observed an out-of-scope URL")
+    records = []
+    for start in range(0, 5000, 500):
+        messages = zap.core.messages(baseurl=TARGET, start=start, count=500)
+        for message in messages:
+            method, url, _ = message["requestHeader"].splitlines()[0].split(" ", 2)
+            url = urljoin(TARGET + "/", url)
+            status = int(message["responseHeader"].splitlines()[0].split()[1])
+            if method not in ("GET", "HEAD") or not allowed_url(url):
+                raise ValueError("Scanner sent a disallowed method or URL")
+            records.append({"url": url, "method": method, "status": status})
+        if len(messages) < 500:
+            break
+    else:
+        raise ValueError("Unexpectedly large scan history")
+    proof = {"target": TARGET, "completed": True, "urls": urls, "responses": records,
+             "active_scans": len(zap.ascan.scans), "passive_remaining": int(zap.pscan.records_to_scan)}
+    (OUTPUT / "coverage.json").write_text(json.dumps(proof), encoding="utf-8")
