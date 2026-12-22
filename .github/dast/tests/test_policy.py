@@ -125,9 +125,10 @@ class PolicyTests(unittest.TestCase):
 
     def test_summary_never_prints_finding_evidence(self):
         with tempfile.TemporaryDirectory() as directory:
-            directory = Path(directory)
+            directory = Path(directory) / "raw"
+            directory.mkdir()
             result = policy.evaluate(report(3), coverage(), 2)
-            (directory / "summary.json").write_text(json.dumps(result))
+            policy.summary_path(directory).write_text(json.dumps(result))
             path = directory / "public.md"
             with patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": str(path)}):
                 policy.write_summary(directory)
@@ -138,7 +139,8 @@ class PolicyTests(unittest.TestCase):
 
     def test_missing_result_is_marked_incomplete(self):
         with tempfile.TemporaryDirectory() as directory:
-            directory = Path(directory)
+            directory = Path(directory) / "raw"
+            directory.mkdir()
             path = directory / "summary.md"
             with patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": str(path)}):
                 policy.write_summary(directory)
@@ -177,6 +179,7 @@ class PolicyTests(unittest.TestCase):
         zap = Mock()
         hooks.zap_started(zap, "http://web/")
         hooks.zap_tuned(zap)
+        hooks.zap_access_target(zap, "http://web/")
         zap.spider.set_option_post_form.assert_called_once_with(False)
         zap.spider.set_option_process_form.assert_called_once_with(False)
         self.assertEqual(zap.core.access_url.call_count, 5)

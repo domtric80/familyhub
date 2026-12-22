@@ -18,6 +18,12 @@ def zap_started(zap, target):
 def zap_tuned(zap):
     zap.spider.set_option_post_form(False)
     zap.spider.set_option_process_form(False)
+
+
+def zap_access_target(zap, target):
+    # This hook runs after the official script imports the restricted context.
+    if target != TARGET + "/":
+        raise ValueError("Only the fixed disposable target is permitted")
     for path in REQUIRED_PATHS:
         zap.core.access_url(TARGET + path, followredirects=False)
 

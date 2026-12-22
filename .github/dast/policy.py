@@ -120,8 +120,13 @@ def validate_compose(config, project, workspace, output):
         raise ValueError("Only the disposable database and inert integrations are allowed")
 
 
+def summary_path(directory):
+    # Outside the ZAP-writable bind mount: only the host evaluator can publish it.
+    return directory.with_name(directory.name + "-summary.json")
+
+
 def write_summary(directory):
-    result_path = directory / "summary.json"
+    result_path = summary_path(directory)
     result = json.loads(result_path.read_text()) if result_path.exists() else None
     text = "## ZAP anonymous passive pilot\n\n"
     text += "Disposable HTTP fixture only. No authenticated/RBAC, TLS, WAF or production coverage.\n\n"
@@ -152,7 +157,7 @@ def main():
     else:
         result = evaluate(json.loads((directory / "report.json").read_text()),
                           json.loads((directory / "coverage.json").read_text()), args.evaluate)
-        (directory / "summary.json").write_text(json.dumps(result), encoding="utf-8")
+        summary_path(directory).write_text(json.dumps(result), encoding="utf-8")
         print("ZAP completed; aggregate results are in the job summary. Full reports are not public.")
         return 1 if result["blocked"] else 0
     return 0
