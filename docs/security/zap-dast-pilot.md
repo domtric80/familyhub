@@ -25,8 +25,10 @@ CodeQL, Semgrep, audit delle dipendenze e test applicativi restano necessari.
 - Runtime e scanner soltanto su rete Docker `internal`; nessuna porta pubblicata,
   volume/rete esterni o socket Docker montato. Solo l'installer di dipendenze,
   separato e terminato prima dello scan, ha rete per i download.
-- API di controllo ZAP limitata a 127.0.0.1 del container: non si mantiene
+- API di controllo ZAP limitata ai loopback IPv4/IPv6 del container: non si mantiene
   l'allowlist wildcard proposta dallo script baseline per la rete applicativa.
+  ZAP verifica anche Host: sono ammessi i nomi interni localhost/zap usati dal suo
+  client ufficiale, ma non gli IP dei container applicativi.
 - Sorgenti e configurazioni montati in sola lettura; vendor separato per il job.
   Le immagini sono fissate per digest; ZAP e la release ufficiale 2.17.1.
 

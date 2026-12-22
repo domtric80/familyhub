@@ -66,9 +66,14 @@ class PolicyTests(unittest.TestCase):
         self.assertIn('> "${DAST_OUTPUT_DIR}-zap.log"', (DIRECTORY / "run.sh").read_text())
 
     def test_scanner_control_api_is_restricted_to_loopback(self):
+        import re
         script = (DIRECTORY / "run.sh").read_text()
-        self.assertIn("api.addrs.addr.name=127.0.0.1", script)
-        self.assertIn("api.addrs.addr.regex=false", script)
+        pattern = re.search(r"api[.]addrs[.]addr[.]name=([^ ]+)", script).group(1)
+        self.assertIn("api.addrs.addr.regex=true", script)
+        for value in ("127.0.0.1", "::1", "0:0:0:0:0:0:0:1", "localhost", "zap"):
+            self.assertIsNotNone(re.fullmatch(pattern, value))
+        for value in ("172.18.0.2", "web", "app", "127.0.0.1.evil", "localhost.evil"):
+            self.assertIsNone(re.fullmatch(pattern, value))
 
     def test_evaluation_failure_categories_are_fixed_not_exception_text(self):
         self.assertEqual(policy.EVALUATION_FAILURES.get("Compiled frontend assets were not scanned", "invalid_data"), "compiled_assets")
@@ -78,6 +83,12 @@ class PolicyTests(unittest.TestCase):
         result = policy.evaluate(report(), coverage(), 0)
         self.assertFalse(result["blocked"])
         self.assertEqual(result["required_routes"], 5)
+
+    def test_canonical_origin_without_slash_is_the_same_root(self):
+        sample = coverage()
+        sample["urls"][0] = policy.TARGET
+        sample["responses"][0]["url"] = policy.TARGET
+        self.assertEqual(policy.evaluate(report(), sample, 0)["required_routes"], 5)
 
     def test_high_findings_block(self):
         self.assertTrue(policy.evaluate(report(3), coverage(), 2)["blocked"])
