@@ -1,0 +1,23 @@
+{
+  "lockfiles": [
+    "backend/composer.lock",
+    "frontend/package-lock.json"
+  ],
+  "dockerfiles": [
+    "backend/Dockerfile",
+    "frontend/Dockerfile.prod"
+  ],
+  "npm_manifests": [
+    "frontend/package.json"
+  ],
+  "images": [
+    {
+      "dockerfile": "backend/Dockerfile",
+      "from_index": 0
+    },
+    {
+      "dockerfile": "frontend/Dockerfile.prod",
+      "from_index": 1
+    }
+  ]
+}
