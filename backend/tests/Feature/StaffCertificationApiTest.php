@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Facility;
 use App\Models\StaffCertificationType;
 use App\Models\StaffMember;
+use Carbon\CarbonImmutable;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -31,6 +32,7 @@ class StaffCertificationApiTest extends TestCase
         $facility = Facility::query()->firstOrFail();
         $staffMember = $this->makeStaffMember($facility);
         $type = StaffCertificationType::query()->where('code', 'FIRST_AID')->firstOrFail();
+        $expiryDate = CarbonImmutable::now()->addYear()->toDateString();
 
         $requirement = $this->withToken($this->token)->postJson("/api/admin/facilities/{$facility->id}/certification-requirements", [
             'certification_type_id' => $type->id,
@@ -47,7 +49,7 @@ class StaffCertificationApiTest extends TestCase
             'certification_type_id' => $type->id,
             'reference' => 'PS-2026-001',
             'issue_date' => '2026-01-01',
-            'expiry_date' => '2027-01-01',
+            'expiry_date' => $expiryDate,
             'status_code' => 'VALID',
         ])->assertCreated()
             ->assertJsonPath('certification_type.code', 'FIRST_AID')
@@ -60,7 +62,7 @@ class StaffCertificationApiTest extends TestCase
             ->assertJsonPath('summary.compliant', 1)
             ->assertJsonPath('staff.0.requirements.0.certification_id', $certification['id'])
             ->assertJsonPath('rows.0.status', 'compliant')
-            ->assertJsonPath('rows.0.expiry_date', '2027-01-01');
+            ->assertJsonPath('rows.0.expiry_date', $expiryDate);
 
         $this->withToken($this->token)->deleteJson("/api/admin/facilities/{$facility->id}/certification-requirements/{$requirement['id']}")
             ->assertNoContent();

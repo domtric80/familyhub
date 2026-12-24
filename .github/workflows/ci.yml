@@ -48,16 +48,16 @@ jobs:
           FAMILYHUB_LOCAL_ADMIN_PASSWORD=password
           ENV
       - name: Start isolated dependencies
-        run: docker compose up -d postgres redis minio clamav mc
+        run: docker compose -f docker-compose.yml -f docker-compose.ci.yml up -d postgres redis minio clamav mc
       - name: Initialize backend
-        run: docker compose run --rm app-init
+        run: docker compose -f docker-compose.yml -f docker-compose.ci.yml run --rm app-init
       - name: Run backend tests
-        run: docker compose run --rm app sh -lc "php artisan test"
+        run: docker compose -f docker-compose.yml -f docker-compose.ci.yml run --rm app sh -lc "php artisan test"
       - name: Audit Composer dependencies
-        run: docker compose run --rm app sh -lc "composer audit --format=json"
+        run: docker compose -f docker-compose.yml -f docker-compose.ci.yml run --rm app sh -lc "composer audit --format=json"
       - name: Shutdown isolated stack
         if: always()
-        run: docker compose down -v --remove-orphans
+        run: docker compose -f docker-compose.yml -f docker-compose.ci.yml down -v --remove-orphans
 
   frontend:
     name: Frontend build and npm audit
