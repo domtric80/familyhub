@@ -162,6 +162,11 @@ class PolicyTests(unittest.TestCase):
                     if detected:
                         self.assertFalse(gate.scan_gitleaks(Path(directory))["blocked"])
                         self.assertEqual(run.call_count, 2)
+                        sentinel = (
+                            (Path(directory) / "fixture/fixture.txt").read_text().split("=", 1)[1]
+                        )
+                        self.assertEqual(len(sentinel), 40)
+                        self.assertNotIn("abcdefghijklmnopqrstuvwxyz", sentinel)
                     else:
                         with self.assertRaises(ValueError):
                             gate.scan_gitleaks(Path(directory))

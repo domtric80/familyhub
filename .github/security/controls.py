@@ -325,7 +325,8 @@ def scan_gitleaks(directory: Path) -> dict[str, object]:
     fixture = directory / "fixture"
     fixture.mkdir()
     # Synthetic local-only sentinel, never a real credential or token validation request.
-    sentinel = "ghp_" + "0123456789abcdefghijklmnopqrstuvwxyz"
+    # Avoid the upstream global stopword "abcdefghijklmnopqrstuvwxyz" in the old fixture.
+    sentinel = "ghp_" + hashlib.sha256(b"local-only-scanner-canary-never-issued").hexdigest()[:36]
     (fixture / "fixture.txt").write_text("github_token=" + sentinel, encoding="utf-8")
     report = directory / "gitleaks-selftest.json"
     data, code = run_tool(
