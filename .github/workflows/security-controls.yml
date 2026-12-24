@@ -1,0 +1,90 @@
+name: Read-only security controls
+
+on:
+  pull_request:
+    branches: [master]
+  push:
+    branches: [master]
+  workflow_dispatch:
+  schedule:
+    - cron: '31 5 * * 2'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-controls-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  policy-tests:
+    name: Security controls policy tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - name: Checkout without persisted credentials
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up tooling Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+      - name: Install hash-pinned CI tools, not application dependencies
+        run: |
+          python -m venv "$RUNNER_TEMP/security-quality"
+          "$RUNNER_TEMP/security-quality/bin/python" -m pip --isolated install \
+            --index-url https://pypi.org/simple --only-binary=:all: --require-hashes \
+            --disable-pip-version-check -r .github/security/requirements.txt
+      - name: Static checks before the policy test suite
+        run: |
+          "$RUNNER_TEMP/security-quality/bin/python" -m ruff format --check .github/security
+          "$RUNNER_TEMP/security-quality/bin/python" -m ruff check .github/security
+          "$RUNNER_TEMP/security-quality/bin/python" -m mypy --strict \
+            --cache-dir "$RUNNER_TEMP/security-mypy" .github/security/controls.py
+      - name: Policy regression tests with branch coverage
+        env:
+          COVERAGE_FILE: ${{ runner.temp }}/security-controls.coverage
+        run: |
+          "$RUNNER_TEMP/security-quality/bin/python" -m coverage run \
+            --rcfile=.github/security/pyproject.toml -m unittest discover \
+            -s .github/security -p test_controls.py
+          "$RUNNER_TEMP/security-quality/bin/python" -m coverage report \
+            --rcfile=.github/security/pyproject.toml
+
+  gitleaks:
+    name: Gitleaks history gate
+    needs: policy-tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - name: Checkout full available history without persisted credentials
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify the detector and scan history, aggregate-only output
+        run: python3 .github/security/controls.py gitleaks
+
+  trivy:
+    name: Trivy dependencies and base images gate
+    needs: policy-tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - name: Checkout without persisted credentials
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify the detector and scan without building or starting containers
+        run: python3 .github/security/controls.py trivy
